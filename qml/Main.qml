@@ -171,6 +171,11 @@ Window {
         stack.currentIndex = tabModel.count - 1;
     }
 
+    // Middle-click. The new tab is there, and the folder on screen stays.
+    function addBackgroundTab(path) {
+        tabModel.append({ tabPath: path, tabSelection: "", tabTitle: "" });
+    }
+
     function closeTab(index) {
         if (tabModel.count <= 1) {
             root.close();
@@ -297,6 +302,7 @@ Window {
                         // after a committed Ctrl+L lands in the path bar.
                         root.returnFocusToView();
                     }
+                    onOpenInNewTabRequested: target => root.addBackgroundTab(target)
                 }
 
                 // Search lives in the path bar's slot, as in Nautilus: no
@@ -570,86 +576,6 @@ Window {
             }
         }
 
-        // Tab strip, hidden when there is only one tab — same as Nautilus.
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: visible ? 32 : 0
-            visible: tabModel.count > 1
-            color: Colors.chrome
-
-            Row {
-                anchors.fill: parent
-                anchors.leftMargin: 6
-                spacing: 2
-
-                Repeater {
-                    model: tabModel
-
-                    delegate: Rectangle {
-                        required property int index
-                        required property string tabPath
-                        required property string tabTitle
-
-                        width: Math.min(200, Math.max(120, root.width / tabModel.count - 8))
-                        height: 28
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: 4
-                        color: index === stack.currentIndex ? Colors.window
-                             : tabMouse.containsMouse ? Colors.hover : "transparent"
-
-                        Text {
-                            textFormat: Text.PlainText
-                            anchors.left: parent.left
-                            anchors.leftMargin: 10
-                            anchors.right: closeButton.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: tabTitle || Platform.baseName(tabPath) || "/"
-                            color: index === stack.currentIndex ? Colors.text : Colors.textDim
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            textFormat: Text.PlainText
-                            id: closeButton
-                            // Above tabMouse, which fills the tab and is
-                            // declared later — otherwise it takes the click
-                            // and the x only switches to its tab.
-                            z: 1
-
-                            anchors.right: parent.right
-                            anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "×"
-                            color: closeMouse.containsMouse ? Colors.text : Colors.textDim
-                            font.pixelSize: 14
-
-                            MouseArea {
-                                id: closeMouse
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                hoverEnabled: true
-                                onClicked: root.closeTab(index)
-                            }
-                        }
-
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                            onClicked: mouse => {
-                                if (mouse.button === Qt.MiddleButton)
-                                    root.closeTab(index);
-                                else
-                                    stack.currentIndex = index;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // (The search field lives inline in the toolbar, in the path bar's
         // slot — see above. No separate search row, as in Nautilus.)
 
@@ -708,8 +634,13 @@ Window {
                     else if (root.currentTab)
                         root.currentTab.requestDrop(urls, location);
                 }
-                onOpenInNewTabRequested: location => {
-                    root.addTab(location);
+                onOpenInNewTabRequested: (location, background) => {
+                    // A middle-click keeps the files where they are. The menu
+                    // item still switches to the new tab.
+                    if (background)
+                        root.addBackgroundTab(location);
+                    else
+                        root.addTab(location);
                     root.sidebarOverlayOpen = false;
                 }
                 onEmptyTrashRequested: emptyTrashConfirm.open()
@@ -726,10 +657,107 @@ Window {
                     color: Colors.window
                 }
 
+                // Tabs sit over the files, not the sidebar. Hidden with one
+                // tab, same as Nautilus. The sidebar keeps the left column.
+                Rectangle {
+                    id: tabStrip
+
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: tabModel.count > 1 ? 32 : 0
+                    visible: height > 0
+                    color: Colors.chrome
+                    z: 1
+
+                    Row {
+                        id: tabRow
+
+                        anchors.fill: parent
+                        anchors.leftMargin: 6
+                        anchors.rightMargin: 6
+                        spacing: 2
+
+                        Repeater {
+                            model: tabModel
+
+                            delegate: Rectangle {
+                                required property int index
+                                required property string tabPath
+                                required property string tabTitle
+
+                                // Share the file column. root.width would size
+                                // them for the whole window and shove the
+                                // first tab over the sidebar.
+                                readonly property real slot: Math.max(1, tabModel.count)
+                                width: Math.min(200, Math.max(120,
+                                    (tabRow.width + tabRow.spacing) / slot - tabRow.spacing))
+                                height: 28
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: 4
+                                color: index === stack.currentIndex ? Colors.window
+                                     : tabMouse.containsMouse ? Colors.hover : "transparent"
+
+                                Text {
+                                    textFormat: Text.PlainText
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.right: closeButton.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: tabTitle || Platform.baseName(tabPath) || "/"
+                                    color: index === stack.currentIndex ? Colors.text : Colors.textDim
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    textFormat: Text.PlainText
+                                    id: closeButton
+                                    // Above tabMouse, which fills the tab and is
+                                    // declared later — otherwise it takes the click
+                                    // and the x only switches to its tab.
+                                    z: 1
+
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "×"
+                                    color: closeMouse.containsMouse ? Colors.text : Colors.textDim
+                                    font.pixelSize: 14
+
+                                    MouseArea {
+                                        id: closeMouse
+                                        anchors.fill: parent
+                                        anchors.margins: -4
+                                        hoverEnabled: true
+                                        onClicked: root.closeTab(index)
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: tabMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                    onClicked: mouse => {
+                                        if (mouse.button === Qt.MiddleButton)
+                                            root.closeTab(index);
+                                        else
+                                            stack.currentIndex = index;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 StackLayout {
                     id: stack
 
-                    anchors.fill: parent
+                    anchors.top: tabStrip.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
                     currentIndex: 0
 
                     onCurrentIndexChanged: {
@@ -759,6 +787,7 @@ Window {
                             onTransferRequested: (sources, destination, isMove) =>
                                 root.startTransfer(sources, destination, isMove, false)
                             onPreviewUnavailable: root.flash(qsTr("Space previews need Sushi — install the sushi package"))
+                            onOpenInNewTabRequested: location => root.addBackgroundTab(location)
                         }
                     }
                 }

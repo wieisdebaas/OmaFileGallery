@@ -12,6 +12,8 @@ FocusScope {
     property bool editing: false
 
     signal navigateRequested(string target)
+    // Middle-click a crumb: open that folder in a tab without leaving this one.
+    signal openInNewTabRequested(string target)
     // The kebab at the pill's right end — current-folder actions.
     signal menuRequested()
 
@@ -148,12 +150,21 @@ FocusScope {
                             id: crumbMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             cursorShape: Qt.PointingHandCursor
-                            // The crumb you are in goes nowhere new — edit
-                            // instead, as Nautilus does.
-                            onClicked: index === crumbs.count - 1
-                                ? root.beginEditing()
-                                : root.navigateRequested(modelData.path)
+                            // Middle-click opens the crumb in a tab and stays
+                            // here. The crumb you are in goes nowhere new on
+                            // a left click — edit instead, as Nautilus does.
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.MiddleButton) {
+                                    root.openInNewTabRequested(modelData.path);
+                                    return;
+                                }
+                                if (index === crumbs.count - 1)
+                                    root.beginEditing();
+                                else
+                                    root.navigateRequested(modelData.path);
+                            }
                         }
                     }
                 }

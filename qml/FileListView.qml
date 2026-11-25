@@ -402,6 +402,21 @@ Item {
                             root.tab.activate(row.index);
                     }
                 }
+
+                // Middle-click opens the folder in another tab. It must not
+                // fall through to the click that navigates this one, and it
+                // must not start a drag.
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.MiddleButton
+                    z: 2
+                    preventStealing: true
+                    onClicked: mouse => {
+                        if (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                            return;
+                        root.tab.openInNewTab(row.index);
+                    }
+                }
             }
             }
 

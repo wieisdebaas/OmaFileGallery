@@ -20,7 +20,9 @@ Rectangle {
     // Files were dropped on a row; the window decides what that means
     // (Trash trashes, anywhere else transfers).
     signal dropRequested(var urls, string location)
-    signal openInNewTabRequested(string location)
+    // background: a middle-click, which must not leave the folder on screen.
+    // The row menu passes false and the window switches to the new tab.
+    signal openInNewTabRequested(string location, bool background)
     // The window owns the confirm dialog; emptying is never one click.
     signal emptyTrashRequested()
     // The operations popover closed; the window hands the keyboard back —
@@ -196,7 +198,7 @@ Rectangle {
                         rowMenu.popup();
                     } else if (mouse.button === Qt.MiddleButton) {
                         if (row.location !== "" && row.location !== "network:///")
-                            root.openInNewTabRequested(row.location);
+                            root.openInNewTabRequested(row.location, true);
                     } else if (row.location !== "") {
                         root.navigateRequested(row.location);
                     } else if (row.mountable) {
@@ -480,7 +482,7 @@ Rectangle {
         MenuItem {
             text: qsTr("Open in New Tab")
             enabled: rowMenu.rowLocation !== "" && rowMenu.rowLocation !== "network:///"
-            onTriggered: root.openInNewTabRequested(rowMenu.rowLocation)
+            onTriggered: root.openInNewTabRequested(rowMenu.rowLocation, false)
         }
 
         MenuItem {

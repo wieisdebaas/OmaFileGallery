@@ -129,6 +129,9 @@ FocusScope {
     property string changingAnchorName: ""
 
     signal contextMenuRequested()
+    // Middle-click on a folder. The window opens it in a tab and leaves this
+    // one showing the directory it already has.
+    signal openInNewTabRequested(string location)
     // The tab's location needs mounting first — the window runs the mount
     // (and its credential dialog) and reloads on success.
     signal mountNeeded(string location)
@@ -376,6 +379,14 @@ FocusScope {
         const parent = Platform.parentPath(root.path);
         if (parent)
             navigate(parent);
+    }
+
+    function openInNewTab(row) {
+        if (row < 0 || row >= files.count || !files.valueAt(row, "isDir"))
+            return;
+        const target = actionPathAt(row);
+        if (target)
+            openInNewTabRequested(target);
     }
 
     function activate(row) {

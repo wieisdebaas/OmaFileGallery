@@ -101,6 +101,7 @@ private Q_SLOTS:
     void spacePreviewsInSushi();
     void tabCloseButtonClosesTab();
     void tabTitlesFollowNavigation();
+    void middleClickOpensTabWithoutLeaving();
     void photoPopupHonoursExifOrientation();
 
 private:
@@ -1449,6 +1450,132 @@ void TestQmlViews::tabTitlesFollowNavigation()
     go("two");
     openTab("one");
     QTRY_COMPARE(tabStripLabels(window->contentItem()), (QStringList{"two", "one"}));
+}
+
+// Tabs carry a history; the path bar has a path but no history. Collect every
+// tab location, including ones that are not on screen.
+static QStringList openTabPaths(QQuickItem *root)
+{
+    QStringList paths;
+    std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+        if (item->property("history").isValid() && item->property("path").isValid())
+            paths.append(item->property("path").toString());
+        for (QQuickItem *child : item->childItems())
+            walk(child);
+    };
+    walk(root);
+    return paths;
+}
+
+static QQuickItem *findSidebarRow(QQuickItem *root, const QString &location)
+{
+    std::function<QQuickItem *(QQuickItem *)> walk = [&](QQuickItem *item) -> QQuickItem * {
+        if (item->property("location").toString() == location
+            && item->property("section").isValid())
+            return item;
+        for (QQuickItem *child : item->childItems()) {
+            if (QQuickItem *found = walk(child))
+                return found;
+        }
+        return nullptr;
+    };
+    return walk(root);
+}
+
+void TestQmlViews::middleClickOpensTabWithoutLeaving()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError"));
+    TempTree tree;
+    QTemporaryDir config;
+    QVERIFY(config.isValid());
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+    // Single-click would navigate a middle-click that fell through to the
+    // ordinary click. The folder on screen has to stay put either way.
+    QFile settings(qEnvironmentVariable("OMANTA_SETTINGS_FILE"));
+    QVERIFY(settings.open(QIODevice::WriteOnly));
+    settings.write("clickPolicy=single\n");
+    settings.close();
+
+    QVERIFY(QDir().mkpath(tree.filePath("alpha/nested")));
+    QVERIFY(QDir().mkpath(tree.filePath("alpha/other")));
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    const auto current = [&] { return window->property("currentTab").value<QObject *>(); };
+    QVERIFY(QMetaObject::invokeMethod(current(), "navigate",
+                                      Q_ARG(QVariant, tree.filePath("alpha"))));
+    QTRY_COMPARE(current()->property("path").toString(), tree.filePath("alpha"));
+    const QString here = tree.filePath("alpha");
+
+    const auto clickMiddle = [&](QQuickItem *item) {
+        const QPoint at = centreOf(item);
+        QTest::mouseClick(window, Qt::MiddleButton, Qt::NoModifier, at);
+    };
+
+    // A folder in the view opens behind the current tab. The file list stays
+    // in alpha — middle-click must not navigate it.
+    QQuickItem *nested = nullptr;
+    QTRY_VERIFY(nested = findItem(window->contentItem(), "previewPath",
+                                  tree.filePath("alpha/nested")));
+    clickMiddle(nested);
+    QTRY_COMPARE(window->property("tabCount").toInt(), 2);
+    QCOMPARE(window->property("currentPath").toString(), here);
+    // The current tab sits over the files. The sidebar column is the left
+    // 200px; a tab starting there is in the places list, not the folder.
+    QList<QQuickItem *> tabs;
+    QTRY_COMPARE((tabs = tabDelegates(window->contentItem())).size(), 2);
+    QVERIFY(tabs.at(0)->mapToScene(QPointF(0, 0)).x() >= 200);
+    QVERIFY(openTabPaths(window->contentItem()).contains(tree.filePath("alpha/nested")));
+    QVERIFY(openTabPaths(window->contentItem()).contains(here));
+
+    // Same gesture in the list. A file middle-click opens the file and still
+    // does not leave the folder.
+    QVERIFY(QMetaObject::invokeMethod(window, "setViewMode",
+                                      Q_ARG(QVariant, QStringLiteral("list"))));
+    QTRY_COMPARE(window->property("viewMode").toString(), QStringLiteral("list"));
+    QQuickItem *other = nullptr;
+    QTRY_VERIFY(other = findItem(window->contentItem(), "previewPath",
+                                 tree.filePath("alpha/other")));
+    clickMiddle(other);
+    QTRY_COMPARE(window->property("tabCount").toInt(), 3);
+    QCOMPARE(window->property("currentPath").toString(), here);
+    QVERIFY(openTabPaths(window->contentItem()).contains(tree.filePath("alpha/other")));
+
+    // A parent crumb opens that folder in a background tab; the view stays.
+    const QString parentName = QFileInfo(tree.path()).fileName();
+    QQuickItem *parentCrumb = nullptr;
+    QTRY_VERIFY(parentCrumb = findItem(window->contentItem(), "text", parentName));
+    clickMiddle(parentCrumb);
+    QTRY_COMPARE(window->property("tabCount").toInt(), 4);
+    QCOMPARE(window->property("currentPath").toString(), here);
+    QVERIFY(openTabPaths(window->contentItem()).contains(tree.path()));
+
+    // Sidebar places do the same: a new tab, and the files stay where they are.
+    QQuickItem *home = nullptr;
+    QTRY_VERIFY(home = findSidebarRow(window->contentItem(), QDir::homePath()));
+    clickMiddle(home);
+    QTRY_COMPARE(window->property("tabCount").toInt(), 5);
+    QCOMPARE(window->property("currentPath").toString(), here);
+    QVERIFY(openTabPaths(window->contentItem()).contains(QDir::homePath()));
 }
 
 void TestQmlViews::photoPopupHonoursExifOrientation()

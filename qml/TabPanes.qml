@@ -19,6 +19,7 @@ FocusScope {
                                            && activePane === secondLoader.item.tab ? 1 : 0
 
     signal contextMenuRequested()
+    signal openInNewTabRequested(string location)
     signal mountNeeded(string location)
     signal transferRequested(var sources, string destination, bool isMove)
     signal previewUnavailable()
@@ -101,6 +102,7 @@ FocusScope {
                 path: cell.startPath
                 pendingSelection: cell.startSelection
                 onContextMenuRequested: slot.contextMenuRequested()
+                onOpenInNewTabRequested: location => slot.openInNewTabRequested(location)
                 onMountNeeded: location => slot.mountNeeded(location)
                 onTransferRequested: (sources, destination, isMove) =>
                     slot.transferRequested(sources, destination, isMove)
