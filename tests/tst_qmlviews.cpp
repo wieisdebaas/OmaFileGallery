@@ -103,6 +103,8 @@ private Q_SLOTS:
     void tabTitlesFollowNavigation();
     void middleClickOpensTabWithoutLeaving();
     void photoPopupHonoursExifOrientation();
+    void searchOpensContainingFolder();
+    void nameDialogSelectsARangeAndClears();
 
 private:
     QTemporaryDir m_cache;
@@ -1626,6 +1628,158 @@ void TestQmlViews::photoPopupHonoursExifOrientation()
     QVERIFY2(oriented.height() > oriented.width(),
              qPrintable(QStringLiteral("%1x%2").arg(oriented.width()).arg(oriented.height())));
     QCOMPARE(oriented, QSize(200, 400));
+}
+
+// A search hit is not in the folder on screen. The menu item leaves the
+// search, opens the folder that actually holds the hit, and selects it —
+// including a hit that already lives in the folder being searched.
+void TestQmlViews::searchOpensContainingFolder()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError"));
+    TempTree tree;
+    QTemporaryDir config;
+    QVERIFY(config.isValid());
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+
+    const QString nested = tree.writeFile(QStringLiteral("notes/cv.txt"));
+    const QString here = tree.writeFile(QStringLiteral("here.txt"));
+    const QString archive = tree.makeDir(QStringLiteral("notes/archive"));
+    QVERIFY(!nested.isEmpty());
+    QVERIFY(!here.isEmpty());
+    QVERIFY(!archive.isEmpty());
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    auto *tab = qobject_cast<QQuickItem *>(window->property("currentTab").value<QObject *>());
+    QVERIFY(tab);
+    QVERIFY(QMetaObject::invokeMethod(window, "setViewMode",
+                                      Q_ARG(QVariant, QStringLiteral("list"))));
+
+    QObject *item = window->findChild<QObject *>(QStringLiteral("openContainingFolder"));
+    QVERIFY(item);
+    QCOMPARE(item->property("shown").toBool(), false);
+
+    const auto searchAndOpen = [&](const QString &query, const QString &resultName,
+                                    const QString &folder, const QString &selectedPath) {
+        QVERIFY(QMetaObject::invokeMethod(tab, "navigate", Q_ARG(QVariant, tree.path())));
+        QTRY_COMPARE(tab->property("path").toString(), tree.path());
+        tab->setProperty("searchQuery", query);
+        // The old listing still satisfies "not searching, something visible"
+        // until the walk replaces it, so wait until this result is actually there.
+        const auto resultRow = [&] {
+            int row = -1;
+            QObject *files = tab->property("files").value<QObject *>();
+            if (files)
+                QMetaObject::invokeMethod(files, "proxyRowForName", Q_RETURN_ARG(int, row),
+                                          Q_ARG(QString, resultName));
+            return row;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(resultRow() >= 0 && !tab->property("searching").toBool(), 10000);
+        if (QTest::currentTestFailed())
+            return;
+        QVERIFY(QMetaObject::invokeMethod(tab, "selectOnly", Q_ARG(QVariant, resultName)));
+        QCOMPARE(tab->property("selectionCount").toInt(), 1);
+        QCOMPARE(item->property("shown").toBool(), true);
+        QVERIFY(QMetaObject::invokeMethod(tab, "requestContextMenu"));
+        QTRY_VERIFY(item->property("height").toInt() > 0);
+        QVERIFY(QMetaObject::invokeMethod(window, "openContainingFolder"));
+        QTRY_COMPARE(tab->property("path").toString(), folder);
+        QCOMPARE(tab->property("searchQuery").toString(), QString());
+        QTRY_COMPARE(invoke(tab, "selectedPaths").toStringList(), QStringList{selectedPath});
+    };
+
+    searchAndOpen(QStringLiteral("cv"), QStringLiteral("notes/cv.txt"),
+                  tree.filePath(QStringLiteral("notes")), nested);
+    if (QTest::currentTestFailed())
+        return;
+    searchAndOpen(QStringLiteral("here"), QStringLiteral("here.txt"), tree.path(), here);
+    if (QTest::currentTestFailed())
+        return;
+    searchAndOpen(QStringLiteral("archive"), QStringLiteral("notes/archive"),
+                  tree.filePath(QStringLiteral("notes")), archive);
+}
+
+static QVariantList dialogChecks(QObject *dialog)
+{
+    QVariant result;
+    QMetaObject::invokeMethod(dialog, "checks", Q_RETURN_ARG(QVariant, result));
+    return result.value<QJSValue>().toVariant().toList();
+}
+
+// The naming dialog starts with every face included. A range click sets the
+// whole span to the clicked face's new state, and Clear all drops them.
+void TestQmlViews::nameDialogSelectsARangeAndClears()
+{
+    QTest::failOnWarning(QRegularExpression("Required property|Cannot assign.*undefined|TypeError"));
+    TempTree tree;
+    QTemporaryDir config;
+    QVERIFY(config.isValid());
+    for (const char *env : {"OMANTA_SETTINGS_FILE", "OMANTA_STARRED_FILE",
+                           "OMANTA_SERVERS_FILE", "OMANTA_BOOKMARKS_FILE"})
+        qputenv(env, config.filePath(env).toUtf8());
+    qputenv("OMANTA_COLORS_FILE", config.filePath("missing/parent/colors.toml").toUtf8());
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider("fileicon", new IconImageProvider);
+    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("photo", new PhotoThumbnailProvider);
+    engine.addImageProvider("oriented", new OrientedImageProvider);
+    Application application(&engine);
+    Platform platform;
+    SystemTheme theme;
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "App", &application);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Platform", &platform);
+    qmlRegisterSingletonInstance("Omanta.Runtime", 1, 0, "Theme", &theme);
+    application.openWindow(tree.path());
+    QQuickWindow *window = nullptr;
+    for (QObject *child : application.children()) {
+        if (child->property("currentTab").isValid()) {
+            window = qobject_cast<QQuickWindow *>(child);
+            break;
+        }
+    }
+    QVERIFY(window);
+    QVERIFY(QMetaObject::invokeMethod(window, "setViewMode",
+                                      Q_ARG(QVariant, QStringLiteral("photo"))));
+    QTRY_COMPARE(window->property("viewMode").toString(), QStringLiteral("photo"));
+    // The tab is owned by the repeater, not by the window, so the dialog is
+    // reached from the pane the window is showing.
+    QObject *tab = window->property("currentTab").value<QObject *>();
+    QVERIFY(tab);
+    QObject *dialog = tab->findChild<QObject *>(QStringLiteral("nameFacesDialog"));
+    QVERIFY(dialog);
+
+    const QVariantList allOn { true, true, true, true, true };
+    QVERIFY(QMetaObject::invokeMethod(dialog, "setChecks", Q_ARG(QVariant, allOn)));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleAt", Q_ARG(QVariant, 1)));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleRange", Q_ARG(QVariant, 3)));
+    QCOMPARE(dialogChecks(dialog), (QVariantList { true, false, false, false, true }));
+
+    QVERIFY(QMetaObject::invokeMethod(dialog, "clearAll"));
+    QCOMPARE(dialogChecks(dialog), (QVariantList { false, false, false, false, false }));
+
+    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleAt", Q_ARG(QVariant, 0)));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleRange", Q_ARG(QVariant, 4)));
+    QCOMPARE(dialogChecks(dialog), (QVariantList { true, true, true, true, true }));
 }
 
 #include "tst_qmlviews.moc"

@@ -54,6 +54,7 @@ public:
     Q_INVOKABLE void setPaused(bool paused);
     Q_INVOKABLE void setScrolling(bool scrolling);
     Q_INVOKABLE void togglePerson(qint64 personId);
+    Q_INVOKABLE void clearSelection();
     Q_INVOKABLE bool renamePerson(qint64 personId, const QString &name);
     Q_INVOKABLE bool applyName(qint64 personId, const QString &name, const QVariantList &excludeFaceIds);
     Q_INVOKABLE bool mergeSelected();

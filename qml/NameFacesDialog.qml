@@ -8,7 +8,9 @@ import Omanta.Runtime
 Dialog {
     id: root
 
+    objectName: "nameFacesDialog"
     property int personId: 0
+    property int anchorIndex: 0
 
     signal saved()
 
@@ -55,6 +57,53 @@ Dialog {
             root.saved()
     }
 
+    // Click toggles one face and becomes the anchor. Ctrl-click does the
+    // same, so scattered faces can be added or removed. Shift-click paints
+    // the anchor-to-here span with that face's new state.
+    function setChecked(index, value) {
+        faceModel.setProperty(index, "checked", value)
+    }
+
+    function toggleAt(index) {
+        if (index < 0 || index >= faceModel.count)
+            return
+        const next = !faceModel.get(index).checked
+        setChecked(index, next)
+        anchorIndex = index
+    }
+
+    function toggleRange(index) {
+        if (index < 0 || index >= faceModel.count)
+            return
+        const next = !faceModel.get(index).checked
+        const from = Math.min(anchorIndex, index)
+        const to = Math.max(anchorIndex, index)
+        for (let i = from; i <= to; ++i)
+            setChecked(i, next)
+        anchorIndex = index
+    }
+
+    function clearAll() {
+        for (let i = 0; i < faceModel.count; ++i)
+            setChecked(i, false)
+        anchorIndex = 0
+    }
+
+    // The view test drives the same functions the clicks do.
+    function setChecks(values) {
+        faceModel.clear()
+        anchorIndex = 0
+        for (let i = 0; i < values.length; ++i)
+            faceModel.append({ faceId: i + 1, crop: "", checked: !!values[i] })
+    }
+
+    function checks() {
+        const out = []
+        for (let i = 0; i < faceModel.count; ++i)
+            out.push(faceModel.get(i).checked)
+        return out
+    }
+
     Column {
         width: parent.width
         spacing: 10
@@ -75,13 +124,31 @@ Dialog {
             onAccepted: root.accept()
         }
 
-        Text {
-            visible: faceModel.count > 0
+        Row {
             width: parent.width
-            wrapMode: Text.WordWrap
-            text: qsTr("These faces are included. Uncheck one that is someone else.")
-            color: Colors.textDim
-            font.pixelSize: 12
+            spacing: 8
+            visible: faceModel.count > 0
+
+            Text {
+                width: parent.width - clearAllText.implicitWidth - parent.spacing
+                wrapMode: Text.WordWrap
+                text: qsTr("These faces are included. Click or Ctrl-click to change one, Shift-click a range.")
+                color: Colors.textDim
+                font.pixelSize: 12
+            }
+
+            Text {
+                id: clearAllText
+                text: qsTr("Clear all")
+                color: Colors.accent
+                font.pixelSize: 12
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.clearAll()
+                }
+            }
         }
 
         Flickable {
@@ -126,7 +193,12 @@ Dialog {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: faceModel.setProperty(index, "checked", !checked)
+                            onClicked: mouse => {
+                                if (mouse.modifiers & Qt.ShiftModifier)
+                                    root.toggleRange(index)
+                                else
+                                    root.toggleAt(index)
+                            }
                         }
                     }
                 }

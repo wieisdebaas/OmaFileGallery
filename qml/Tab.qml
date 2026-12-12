@@ -288,21 +288,25 @@ FocusScope {
         currentIndex = -1;
     }
 
-    // A path handed in from the CLI or a D-Bus reveal names a file to select,
-    // but the listing has to exist first.
+    // A path handed in from the CLI, a D-Bus reveal, or Open in Containing
+    // Folder names a file to select, but the listing has to exist first.
+    // Leaving a search for the folder already on screen never reloads, so
+    // that path applies the selection itself once the directory is showing.
+    function applyPendingSelection() {
+        if (!pendingSelection || dirModel.loading || searchQuery !== "")
+            return;
+        const row = files.proxyRowForName(pendingSelection);
+        pendingSelection = "";
+        if (row >= 0) {
+            selectOnly(files.valueAt(row, "name"));
+            currentIndex = row;
+            positionAt(row);
+        }
+    }
+
     Connections {
         target: dirModel
-        function onLoadingChanged() {
-            if (dirModel.loading || !root.pendingSelection)
-                return;
-            const row = files.proxyRowForName(root.pendingSelection);
-            root.pendingSelection = "";
-            if (row >= 0) {
-                root.selectOnly(files.valueAt(row, "name"));
-                root.currentIndex = row;
-                root.positionAt(row);
-            }
-        }
+        function onLoadingChanged() { root.applyPendingSelection(); }
     }
 
     // Names survive sorting; removed/filtered rows must not leave stale

@@ -390,9 +390,23 @@ QVector<PersonInfo> FaceStore::collectPeople(const QString &root, bool namedOnly
         person.photoCount = int(it->photos.size());
         people.append(person);
     }
+    // Named chips first, the person in the most photos at the left. Unnamed
+    // chips follow, still by photo count, and the stranger tile is last.
     std::sort(people.begin(), people.end(), [](const PersonInfo &a, const PersonInfo &b) {
-        if (a.stranger != b.stranger)
-            return a.stranger;
+        const auto group = [](const PersonInfo &person) {
+            if (person.stranger)
+                return 2;
+            return person.name.trimmed().isEmpty() ? 1 : 0;
+        };
+        const int ga = group(a);
+        const int gb = group(b);
+        if (ga != gb)
+            return ga < gb;
+        if (a.photoCount != b.photoCount)
+            return a.photoCount > b.photoCount;
+        const int byName = a.name.compare(b.name, Qt::CaseInsensitive);
+        if (byName != 0)
+            return byName < 0;
         if (a.score != b.score)
             return a.score > b.score;
         return a.id < b.id;
