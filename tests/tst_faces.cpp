@@ -44,6 +44,7 @@ private Q_SLOTS:
     void aMissingFileDropsItsFaces();
     void photosWithBothPeople();
     void namedPeopleSkipAnyoneWithoutAName();
+    void namedFacesLeadByCountThenUnnamed();
     void strangersShareOneTileAndStayOutOfPeople();
     void photoListSkipsAMissingFile();
     void detectsTheSamplePortrait();
@@ -410,6 +411,44 @@ void TestFaces::namedPeopleSkipAnyoneWithoutAName()
     QCOMPARE(store.photosOfNamed(), QStringList({ photo(QStringLiteral("a.jpg")) }));
 }
 
+void TestFaces::namedFacesLeadByCountThenUnnamed()
+{
+    FaceStore store;
+    store.replacePhoto(photo(QStringLiteral("bo1.jpg")), 10, 1000, 100, 80, { sample(axis(0)) });
+    store.replacePhoto(photo(QStringLiteral("bo2.jpg")), 11, 1001, 100, 80, { sample(axis(0)) });
+    store.replacePhoto(photo(QStringLiteral("bo3.jpg")), 12, 1002, 100, 80, { sample(axis(0)) });
+    store.replacePhoto(photo(QStringLiteral("ada.jpg")), 13, 1003, 100, 80, { sample(axis(1)) });
+    store.replacePhoto(photo(QStringLiteral("u1.jpg")), 14, 1004, 100, 80, { sample(axis(2)) });
+    store.replacePhoto(photo(QStringLiteral("u2.jpg")), 15, 1005, 100, 80, { sample(axis(2)) });
+    store.replacePhoto(photo(QStringLiteral("s1.jpg")), 16, 1006, 100, 80, { sample(axis(3), 0.5f) });
+
+    const qint64 bo = store.facesFor(photo(QStringLiteral("bo1.jpg"))).first().personId;
+    const qint64 ada = store.facesFor(photo(QStringLiteral("ada.jpg"))).first().personId;
+    const qint64 unnamed = store.facesFor(photo(QStringLiteral("u1.jpg"))).first().personId;
+    const qint64 stranger = store.facesFor(photo(QStringLiteral("s1.jpg"))).first().personId;
+    QVERIFY(store.renamePerson(bo, QStringLiteral("Bo")));
+    QVERIFY(store.renamePerson(ada, QStringLiteral("Ada")));
+    QVERIFY(store.markAsStranger(stranger) != 0);
+
+    // Named chips run left to right from the most photos to the fewest.
+    // Unnamed chips follow them, and the stranger tile is last.
+    const QVector<PersonInfo> people = store.peopleUnder(m_dir.path());
+    QCOMPARE(people.size(), 4);
+    QCOMPARE(people.at(0).name, QStringLiteral("Bo"));
+    QCOMPARE(people.at(0).photoCount, 3);
+    QCOMPARE(people.at(1).name, QStringLiteral("Ada"));
+    QCOMPARE(people.at(1).photoCount, 1);
+    QCOMPARE(people.at(2).id, unnamed);
+    QVERIFY(people.at(2).name.isEmpty());
+    QVERIFY(!people.at(2).stranger);
+    QVERIFY(people.at(3).stranger);
+
+    const QVector<PersonInfo> named = store.namedPeople();
+    QCOMPARE(named.size(), 2);
+    QCOMPARE(named.at(0).name, QStringLiteral("Bo"));
+    QCOMPARE(named.at(1).name, QStringLiteral("Ada"));
+}
+
 void TestFaces::strangersShareOneTileAndStayOutOfPeople()
 {
     FaceStore store;
@@ -438,10 +477,10 @@ void TestFaces::strangersShareOneTileAndStayOutOfPeople()
 
     const QVector<PersonInfo> after = store.peopleUnder(m_dir.path());
     QCOMPARE(after.size(), 2);
-    QVERIFY(after.first().stranger);
-    QCOMPARE(after.first().id, bucket);
-    QCOMPARE(after.first().photoCount, 3);
-    QVERIFY(!after.last().stranger);
+    QVERIFY(!after.first().stranger);
+    QVERIFY(after.last().stranger);
+    QCOMPARE(after.last().id, bucket);
+    QCOMPARE(after.last().photoCount, 3);
 
     const qint64 faceId = store.facesFor(photo(QStringLiteral("c.jpg"))).first().faceId;
     QVERIFY(store.facesFor(photo(QStringLiteral("c.jpg"))).first().stranger);
@@ -450,7 +489,7 @@ void TestFaces::strangersShareOneTileAndStayOutOfPeople()
     QVERIFY(split != bucket);
 
     const QVector<PersonInfo> splitPeople = store.peopleUnder(m_dir.path());
-    QVERIFY(splitPeople.first().stranger);
+    QVERIFY(splitPeople.last().stranger);
     bool sawSplit = false;
     for (const PersonInfo &person : splitPeople) {
         if (person.id != split)

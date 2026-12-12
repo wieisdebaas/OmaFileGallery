@@ -135,6 +135,14 @@ void Faces::togglePerson(qint64 personId)
     Q_EMIT selectionChanged();
 }
 
+void Faces::clearSelection()
+{
+    if (m_selected.isEmpty())
+        return;
+    m_selected.clear();
+    Q_EMIT selectionChanged();
+}
+
 bool Faces::renamePerson(qint64 personId, const QString &name)
 {
     if (!m_store.renamePerson(personId, name))

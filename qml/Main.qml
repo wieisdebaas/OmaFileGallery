@@ -1031,6 +1031,34 @@ Window {
         currentTab.viewMode = mode;
     }
 
+    // One selected photo or search hit: leave the special view, open the
+    // folder that holds it, and select it. A hit already in the folder on
+    // screen only has to leave the search — navigating to the same path
+    // would not.
+    function openContainingFolder() {
+        if (!currentTab || currentTab.selectionCount !== 1)
+            return;
+        const name = Object.keys(currentTab.selectedNames)[0];
+        const row = currentTab.files.proxyRowForName(name);
+        if (row < 0)
+            return;
+        const path = currentTab.files.valueAt(row, "filePath");
+        if (!path)
+            return;
+        const parent = Platform.parentPath(path);
+        if (!parent)
+            return;
+        if (viewMode === "photo")
+            setViewMode("icon");
+        currentTab.pendingSelection = Platform.baseName(path);
+        if (currentTab.path === parent) {
+            currentTab.searchQuery = "";
+            currentTab.applyPendingSelection();
+        } else {
+            currentTab.navigate(parent);
+        }
+    }
+
     // A modal dialog takes the keyboard; nothing gives it back automatically.
     // Without this, the first New Folder leaves the window unnavigable.
     function returnFocusToView() {
@@ -1901,31 +1929,19 @@ Window {
         }
 
         MenuItem {
-            // Photo (and nested-search) rows live outside the folder on
-            // screen — jump to the real parent and select the file.
-            text: qsTr("Open Containing Folder")
-            visible: root.currentTab && root.currentTab.selectionCount === 1
-                     && root.viewMode === "photo"
-            height: visible ? implicitHeight : 0
-            onTriggered: {
-                if (!root.currentTab || root.currentTab.selectionCount !== 1)
-                    return;
-                // Use filePath (the real photo), never a thumbnail-cache path
-                // that might sneak in via selection helpers.
-                const name = Object.keys(root.currentTab.selectedNames)[0];
-                const row = root.currentTab.files.proxyRowForName(name);
-                if (row < 0)
-                    return;
-                const path = root.currentTab.files.valueAt(row, "filePath");
-                if (!path || Platform.isDir(path))
-                    return;
-                const parent = Platform.parentPath(path);
-                if (!parent)
-                    return;
-                root.setViewMode("icon");
-                root.currentTab.pendingSelection = Platform.baseName(path);
-                root.currentTab.navigate(parent);
-            }
+            // Photo rows and search hits live outside the folder on screen.
+            // Jump to the real parent and select the file or folder.
+            // The menu's list assigns `visible` itself, which would drop a
+            // binding on it, so the condition lives on `shown` and height
+            // follows that — the same collapse the other optional items use.
+            objectName: "openContainingFolder"
+            text: qsTr("Open in Containing Folder")
+            readonly property bool shown: root.currentTab
+                && root.currentTab.selectionCount === 1
+                && (root.viewMode === "photo" || root.searchQuery !== "")
+            visible: shown
+            height: shown ? implicitHeight : 0
+            onTriggered: root.openContainingFolder()
         }
 
         MenuItem {

@@ -1,12 +1,22 @@
-# Install this photo-view version on Omarchy
+# Files
+
+Omanta browses a folder as a list, with places and bookmarks along the side.
+
+![Home](docs/file-browser-list.png)
+
+Pictures in that list keep a preview on the row.
+
+![Pictures](docs/file-browser-pictures.png)
+
+## Install this photo-view version on Omarchy
 
 ## First install (after clone)
 
 ```bash
 sudo pacman -S --needed base-devel git cmake ninja qt6-base qt6-declarative \
   qt6-svg qt6-imageformats glib2 gvfs libarchive tinysparql opencv
-git clone https://github.com/wieisdebaas/omanta-images.git
-cd omanta-images
+git clone https://github.com/wieisdebaas/OmaFileGallery.git
+cd OmaFileGallery
 chmod +x bin/install
 ./bin/install
 ~/.local/bin/omanta-switch omanta
